@@ -765,11 +765,43 @@
     }
 
     .ganesha-medallion-img {
+      position: absolute;
+      inset: 0;
       width: 100%;
       height: 100%;
       object-fit: contain;
-      -webkit-mask-image: radial-gradient(circle, #000 56%, rgba(0, 0, 0, 0.7) 64%, transparent 73%);
-      mask-image: radial-gradient(circle, #000 56%, rgba(0, 0, 0, 0.7) 64%, transparent 73%);
+    }
+
+    .ganesha-ring-img {
+      -webkit-mask-image: radial-gradient(
+        circle closest-side,
+        transparent 39.5%,
+        #000 42.5%,
+        #000 79%,
+        rgba(0, 0, 0, 0.72) 89%,
+        transparent 98%
+      );
+      mask-image: radial-gradient(
+        circle closest-side,
+        transparent 39.5%,
+        #000 42.5%,
+        #000 79%,
+        rgba(0, 0, 0, 0.72) 89%,
+        transparent 98%
+      );
+      transform-origin: 50% 50%;
+      will-change: transform;
+      animation: spinGanpatiRingCW 24s linear infinite;
+    }
+
+    .ganesha-idol-img {
+      -webkit-mask-image: radial-gradient(circle closest-side, #000 39.8%, transparent 42%);
+      mask-image: radial-gradient(circle closest-side, #000 39.8%, transparent 42%);
+    }
+
+    @keyframes spinGanpatiRingCW {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
     }
 
     /* LIVE SWAYING BANANA LEAVES & MARIGOLDS */
@@ -1090,6 +1122,19 @@
       height: 100%;
       object-fit: cover;
       pointer-events: none;
+    }
+
+    #engagement-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .engagement-card {
+      cursor: pointer;
     }
 
     .engagement-overlay-text {
@@ -1773,7 +1818,13 @@
             <div class="ganesha-crown-wrap" id="ganesha-crown-wrap">
               <div class="ganesha-3d-card" id="ganesha-3d-card">
                 <img
-                  class="ganesha-medallion-img"
+                  class="ganesha-medallion-img ganesha-ring-img"
+                  src="./assets/ganesha-medallion.jpg"
+                  alt=""
+                  aria-hidden="true"
+                />
+                <img
+                  class="ganesha-medallion-img ganesha-idol-img"
                   src="./assets/ganesha-medallion.jpg"
                   alt="3D Gold Embossed Lord Ganesha Blessing"
                 />
@@ -1869,12 +1920,13 @@
     <!-- SECTION 4: THE ENGAGEMENT (PIXAR ARCH CARD) -->
     <section class="story-section" id="engagement-section" aria-label="The Engagement">
       <div class="event-card-frame">
-        <div class="engagement-card">
+        <div class="engagement-card" id="engagement-card" title="Tap to see the peacock dance">
           <img
             class="engagement-bg-img"
             src="./assets/engagement-pixar.jpg"
             alt="Dinesh and Yamini Pixar-style Engagement Ceremony inside gold palace arch"
           />
+          <canvas id="engagement-canvas"></canvas>
           <div class="engagement-overlay-text">
             <p class="event-eyebrow">The Ring Ceremony</p>
             <h2 class="event-title-script">The Engagement</h2>
@@ -1900,7 +1952,7 @@
           <div class="marriage-art-wrap">
             <img
               class="marriage-bg-img"
-              src="./assets/wedding-garland-pixar.jpg"
+              src="./assets/wedding-garland-pixar.jpg?v=2"
               alt="Playful Pixar illustration of 5 foot 6 Yamini stretching on tiptoes to garland 6 foot 3 Dinesh in South Indian traditional attire"
             />
           </div>
@@ -2138,6 +2190,175 @@
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, rw, rh);
         ctx.globalCompositeOperation = 'source-over';
+        return { canvas: c, x: regionNorm.x, y: regionNorm.y, w: regionNorm.w, h: regionNorm.h };
+      }
+
+      function makePeacockCutoutSprite(srcImg, regionNorm, opts = {}) {
+        const satLimit = opts.satLimit ?? 34;
+        const lumLimit = opts.lumLimit ?? 176;
+        const fadeBottom = opts.fadeBottom !== false;
+        const topRightOnly = !!opts.topRightOnly;
+        const sw = srcImg.naturalWidth;
+        const sh = srcImg.naturalHeight;
+        const sx = Math.floor(regionNorm.x * sw);
+        const sy = Math.floor(regionNorm.y * sh);
+        const rw = Math.floor(regionNorm.w * sw);
+        const rh = Math.floor(regionNorm.h * sh);
+
+        const c = document.createElement('canvas');
+        c.width = rw;
+        c.height = rh;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(srcImg, sx, sy, rw, rh, 0, 0, rw, rh);
+
+        const imgData = ctx.getImageData(0, 0, rw, rh);
+        const d = imgData.data;
+        const visited = new Uint8Array(rw * rh);
+        const queue = new Int32Array(rw * rh);
+        let head = 0;
+        let tail = 0;
+
+        const excludeFn = opts.excludeFn || null;
+
+        const isPaleBg = (x, y) => {
+          const idx = y * rw + x;
+          const p = idx * 4;
+          const r = d[p], g = d[p + 1], b = d[p + 2];
+          if (excludeFn && excludeFn((sx + x) / sw, (sy + y) / sh, r, g, b)) return true;
+          const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+          const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+          const sat = mx - mn;
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          return sat < satLimit && lum > lumLimit;
+        };
+
+        const seed = (x, y) => {
+          const idx = y * rw + x;
+          if (!visited[idx] && isPaleBg(x, y)) {
+            visited[idx] = 1;
+            queue[tail++] = idx;
+          }
+        };
+
+        for (let x = 0; x < rw; x++) {
+          seed(x, 0);
+          if (!topRightOnly) seed(x, rh - 1);
+        }
+        const rightSeedLimit = topRightOnly ? Math.floor(rh * 0.74) : rh - 1;
+        for (let y = 1; y < rightSeedLimit; y++) {
+          if (!topRightOnly) seed(0, y);
+          seed(rw - 1, y);
+        }
+
+        while (head < tail) {
+          const cur = queue[head++];
+          const cx = cur % rw;
+          const cy = (cur - cx) / rw;
+          d[cur * 4 + 3] = 0;
+
+          if (cx > 0) seed(cx - 1, cy);
+          if (cx + 1 < rw) seed(cx + 1, cy);
+          if (cy > 0) seed(cx, cy - 1);
+          if (cy + 1 < rh) seed(cx, cy + 1);
+        }
+
+        if (excludeFn) {
+          for (let y = 0; y < rh; y++) {
+            for (let x = 0; x < rw; x++) {
+              const p = (y * rw + x) * 4;
+              if (d[p + 3] && excludeFn((sx + x) / sw, (sy + y) / sh, d[p], d[p + 1], d[p + 2])) {
+                d[p + 3] = 0;
+              }
+            }
+          }
+        }
+
+        // Soften 1px anti-aliased fringe and bottom perch edge
+        for (let y = 0; y < rh; y++) {
+          const bottomFade = fadeBottom && y > rh * 0.88 ? Math.max(0, (rh - y) / (rh * 0.12)) : 1;
+          for (let x = 0; x < rw; x++) {
+            const idx = y * rw + x;
+            const p = idx * 4;
+            if (d[p + 3] === 0) continue;
+            const touchesBg =
+              (x > 0 && visited[idx - 1]) ||
+              (x + 1 < rw && visited[idx + 1]) ||
+              (y > 0 && visited[idx - rw]) ||
+              (y + 1 < rh && visited[idx + rw]);
+            let alpha = 255;
+            if (touchesBg) {
+              const r = d[p], g = d[p + 1], b = d[p + 2];
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (lum > 160) alpha = 95;
+            }
+            d[p + 3] = Math.round(alpha * bottomFade);
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
+        return { canvas: c, x: regionNorm.x, y: regionNorm.y, w: regionNorm.w, h: regionNorm.h };
+      }
+
+      function makeLeafCutoutSprite(srcImg, regionNorm, allowWorldFn) {
+        const sw = srcImg.naturalWidth;
+        const sh = srcImg.naturalHeight;
+        const sx = Math.floor(regionNorm.x * sw);
+        const sy = Math.floor(regionNorm.y * sh);
+        const rw = Math.floor(regionNorm.w * sw);
+        const rh = Math.floor(regionNorm.h * sh);
+
+        const c = document.createElement('canvas');
+        c.width = rw;
+        c.height = rh;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(srcImg, sx, sy, rw, rh, 0, 0, rw, rh);
+
+        const imgData = ctx.getImageData(0, 0, rw, rh);
+        const d = imgData.data;
+        const coreMask = new Uint8Array(rw * rh);
+
+        for (let y = 0; y < rh; y++) {
+          const wy = (sy + y) / sh;
+          for (let x = 0; x < rw; x++) {
+            const wx = (sx + x) / sw;
+            if (allowWorldFn && !allowWorldFn(wx, wy)) continue;
+            const idx = y * rw + x;
+            const p = idx * 4;
+            const r = d[p], g = d[p + 1], b = d[p + 2];
+            if (g > r + 4 && g >= b && g > 50) {
+              coreMask[idx] = 1;
+            }
+          }
+        }
+
+        // Dilate 1px for smooth olive/shadow leaflet veins, keeping everything else transparent
+        for (let y = 0; y < rh; y++) {
+          const wxLeft = (sx + 0) / sw;
+          for (let x = 0; x < rw; x++) {
+            const idx = y * rw + x;
+            const p = idx * 4;
+            if (coreMask[idx]) continue;
+            const wx = (sx + x) / sw;
+            const wy = (sy + y) / sh;
+            const hasNeighbor =
+              (!allowWorldFn || allowWorldFn(wx, wy)) &&
+              ((x > 0 && coreMask[idx - 1]) ||
+                (x + 1 < rw && coreMask[idx + 1]) ||
+                (y > 0 && coreMask[idx - rw]) ||
+                (y + 1 < rh && coreMask[idx + rw]));
+            if (hasNeighbor) {
+              const r = d[p], g = d[p + 1], b = d[p + 2];
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              if (g >= r - 2 && g >= b - 2 && lum < 215) {
+                d[p + 3] = 175;
+                continue;
+              }
+            }
+            d[p + 3] = 0;
+          }
+        }
+
+        ctx.putImageData(imgData, 0, 0);
         return { canvas: c, x: regionNorm.x, y: regionNorm.y, w: regionNorm.w, h: regionNorm.h };
       }
 
@@ -2716,6 +2937,7 @@
             document.body.classList.add('scroll-unlocked');
             measureLetterAnchors();
             sizeHeritageCanvas();
+            sizeEngagementCanvas();
             updateScrollChoreography();
           }, 1600);
         }
@@ -2885,21 +3107,306 @@
       let lastTrailScroll = -999;
 
       let scrollSectionVisible = true;
+      let engagementVisible = false;
+      let engagementStartTime = null;
       const sectionObserver = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
             if (entry.target === karnatakaSection) {
               scrollSectionVisible = entry.isIntersecting;
+            } else if (entry.target === engagementSection) {
+              engagementVisible = entry.isIntersecting;
+              if (entry.isIntersecting) {
+                entry.target.classList.add('in-view');
+                sizeEngagementCanvas();
+                if (engagementStartTime === null) {
+                  engagementStartTime = performance.now() * 0.001;
+                }
+              }
             } else if (entry.isIntersecting) {
               entry.target.classList.add('in-view');
             }
           });
         },
-        { threshold: 0.08 }
+        { threshold: 0.12 }
       );
       sectionObserver.observe(karnatakaSection);
       sectionObserver.observe(engagementSection);
       sectionObserver.observe(marriageSection);
+
+      /* =========================================================
+         ENGAGEMENT CANVAS: MOVING LEAVES + PEACOCK JITTER & FAN OPEN
+         ========================================================= */
+      const engagementCardEl = document.getElementById('engagement-card');
+      const engagementCanvas = document.getElementById('engagement-canvas');
+      const eCtx = engagementCanvas.getContext('2d');
+      let engagementImgLoaded = false;
+      let engagementParts = null;
+
+      const engagementSrcImg = new Image();
+      engagementSrcImg.src = './assets/engagement-pixar.jpg';
+      engagementSrcImg.onload = () => {
+        engagementImgLoaded = true;
+        engagementParts = {
+          leftPalm: makeLeafCutoutSprite(
+            engagementSrcImg,
+            { x: 0.056, y: 0.495, w: 0.145, h: 0.120 },
+            (wx, wy) => wx >= 0.057 && !(wx > 0.165 && wy > 0.558)
+          ),
+          leftLeafBgPatch: makeFeatheredSprite(engagementSrcImg, { x: 0.064, y: 0.405, w: 0.122, h: 0.090 }),
+          groomHeadPatch: makePeacockCutoutSprite(engagementSrcImg, { x: 0.162, y: 0.560, w: 0.125, h: 0.125 }),
+          rightUpperPalm: makeFeatheredSprite(engagementSrcImg, { x: 0.872, y: 0.672, w: 0.128, h: 0.125 }),
+          bananaPlant: makeFeatheredSprite(engagementSrcImg, { x: 0.755, y: 0.742, w: 0.21, h: 0.252 }),
+          lowerFern: makeFeatheredSprite(engagementSrcImg, { x: 0.672, y: 0.882, w: 0.181, h: 0.118 }),
+          peacockTail: makePeacockCutoutSprite(
+            engagementSrcImg,
+            { x: 0.606, y: 0.742, w: 0.058, h: 0.128 },
+            { excludeFn: (wx, wy, r, g) => wx < 0.610 || wy > 0.866 || (wx < 0.618 && r > g + 10) }
+          ),
+          peacockBody: makePeacockCutoutSprite(engagementSrcImg, { x: 0.630, y: 0.662, w: 0.088, h: 0.112 }),
+          domeBgPatch: makeFeatheredSprite(engagementSrcImg, { x: 0.665, y: 0.738, w: 0.052, h: 0.136 }),
+          brideAndSofaPatch: makePeacockCutoutSprite(
+            engagementSrcImg,
+            { x: 0.440, y: 0.560, w: 0.166, h: 0.335 },
+            { satLimit: 28, lumLimit: 224, topRightOnly: true, fadeBottom: false }
+          )
+        };
+        sizeEngagementCanvas();
+      };
+
+      function sizeEngagementCanvas() {
+        const rect = engagementCanvas.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        engagementCanvas.width = Math.floor(rect.width * dpr);
+        engagementCanvas.height = Math.floor(rect.height * dpr);
+        eCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      if (engagementCardEl) {
+        engagementCardEl.addEventListener('click', () => {
+          // Replay the jitter -> open fan dance immediately on tap
+          engagementStartTime = performance.now() * 0.001 - 0.65;
+        });
+      }
+
+      function drawEngSprite(sprite, w, h, pivotX, pivotY, rotRad, scaleX = 1, scaleY = 1, alpha = 1) {
+        const px = pivotX * w;
+        const py = pivotY * h;
+        const dx = sprite.x * w - px;
+        const dy = sprite.y * h - py;
+        eCtx.save();
+        eCtx.globalAlpha = alpha;
+        eCtx.translate(px, py);
+        eCtx.rotate(rotRad);
+        eCtx.scale(scaleX, scaleY);
+        eCtx.drawImage(sprite.canvas, dx, dy, sprite.w * w, sprite.h * h);
+        eCtx.restore();
+      }
+
+      function drawPeacockFeather(ctx, length, angle, jitterVal, scale) {
+        ctx.save();
+        ctx.rotate(angle + jitterVal);
+
+        // Graceful rachis stem
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(length * 0.06, -length * 0.5, 0, -length);
+        ctx.strokeStyle = 'rgba(218, 194, 114, 0.85)';
+        ctx.lineWidth = Math.max(1.0, 1.4 * scale);
+        ctx.stroke();
+
+        // Delicate emerald feather barbs radiating along the quill
+        ctx.strokeStyle = 'rgba(56, 134, 88, 0.65)';
+        ctx.lineWidth = Math.max(0.7, 0.95 * scale);
+        for (let b = 0.25; b < 0.88; b += 0.1) {
+          const y = -length * b;
+          const span = (10 + b * 12) * scale;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.quadraticCurveTo(-span * 0.5, y - 4 * scale, -span, y - 9 * scale);
+          ctx.moveTo(0, y);
+          ctx.quadraticCurveTo(span * 0.5, y - 4 * scale, span, y - 9 * scale);
+          ctx.stroke();
+        }
+
+        // Painterly Peacock Eyespot (Ocellus) at feather tip
+        const ey = -length * 0.92;
+        const er = 9.5 * scale;
+
+        // 1) Iridescent Emerald-Gold outer fringe
+        const outerG = ctx.createRadialGradient(0, ey, er * 0.2, 0, ey, er * 1.45);
+        outerG.addColorStop(0, '#5bb56a');
+        outerG.addColorStop(0.55, '#2b7d53');
+        outerG.addColorStop(1, 'rgba(43, 125, 83, 0)');
+        ctx.fillStyle = outerG;
+        ctx.beginPath();
+        ctx.ellipse(0, ey, er * 1.25, er * 1.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 2) Burnished Gold-Bronze inner halo
+        ctx.fillStyle = '#d4a345';
+        ctx.beginPath();
+        ctx.ellipse(0, ey + 1 * scale, er * 0.82, er * 1.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 3) Deep Sapphire-Teal heart
+        ctx.fillStyle = '#155e7a';
+        ctx.beginPath();
+        ctx.ellipse(0, ey + 1.8 * scale, er * 0.56, er * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 4) Velvet Indigo-Black eye + crisp sunlight glint
+        ctx.fillStyle = '#121833';
+        ctx.beginPath();
+        ctx.ellipse(0, ey + 2.4 * scale, er * 0.34, er * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 250, 224, 0.85)';
+        ctx.beginPath();
+        ctx.arc(-er * 0.14, ey + 1.0 * scale, er * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function renderEngagementScene(timeSec) {
+        if (!engagementImgLoaded || !engagementParts) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const w = engagementCanvas.width / dpr;
+        const h = engagementCanvas.height / dpr;
+        if (w < 10 || h < 10) return;
+
+        eCtx.clearRect(0, 0, w, h);
+        eCtx.drawImage(engagementSrcImg, 0, 0, w, h);
+
+        // Soft sky floral patch covering ONLY the static left palm leaf (strictly clear of groom's head!)
+        eCtx.save();
+        eCtx.globalAlpha = 0.94;
+        eCtx.drawImage(engagementParts.leftLeafBgPatch.canvas, w * 0.058, h * 0.494, w * 0.128, h * 0.105);
+        eCtx.restore();
+
+        // Peacock Cycle: Rest -> Excited Feather Jitter -> Open Radiant Fan -> Proud Hold -> Fold
+        if (engagementStartTime === null) engagementStartTime = timeSec;
+        const elapsed = Math.max(0, timeSec - engagementStartTime);
+        const cycle = elapsed % 9.0;
+
+        let jitterAmp = 0;
+        let fanOpen = 0;
+        let tailLift = 0;
+
+        if (cycle < 0.7) {
+          // Calm perch
+          jitterAmp = 0.004;
+          fanOpen = 0;
+        } else if (cycle < 2.0) {
+          // High-frequency feather jitter before opening!
+          const p = (cycle - 0.7) / 1.3;
+          jitterAmp = 0.015 + p * 0.042;
+          tailLift = -p * 0.08;
+          fanOpen = 0;
+        } else if (cycle < 3.6) {
+          // Opening the peacock feathers into full fan!
+          const p = (cycle - 2.0) / 1.6;
+          const ease = 1 - Math.pow(1 - p, 3);
+          fanOpen = ease;
+          jitterAmp = 0.032 * (1 - p * 0.5) + 0.014;
+          tailLift = -0.08 * (1 - ease);
+        } else if (cycle < 7.4) {
+          // Proudly fanned open with gentle shimmering feather flutter
+          fanOpen = 1;
+          jitterAmp = 0.014 + Math.max(0, Math.sin(elapsed * 3.1)) * 0.018;
+        } else {
+          // Graceful fold back down
+          const p = (cycle - 7.4) / 1.6;
+          const ease = p * p * (3 - 2 * p);
+          fanOpen = 1 - ease;
+          jitterAmp = 0.01;
+        }
+
+        // Cover static folded tail with horizontally mirrored unobstructed gazebo dome/arch texture while shaking or fanned open
+        if (fanOpen > 0.04 || jitterAmp > 0.012) {
+          const patchAlpha = Math.min(1, fanOpen * 1.15 + Math.max(0, (jitterAmp - 0.012) * 28));
+          eCtx.save();
+          eCtx.globalAlpha = patchAlpha;
+          eCtx.translate(w * 0.656, h * 0.738);
+          eCtx.scale(-1, 1);
+          eCtx.drawImage(engagementParts.domeBgPatch.canvas, 0, 0, w * 0.052, h * 0.136);
+          eCtx.restore();
+          eCtx.save();
+          eCtx.globalAlpha = patchAlpha * 0.85;
+          eCtx.drawImage(engagementParts.domeBgPatch.canvas, w * 0.632, h * 0.738, w * 0.042, h * 0.136);
+          eCtx.restore();
+        }
+
+        // 1) Draw Opened Peacock Fan (behind perched body AND behind bride/sofa!)
+        if (fanOpen > 0.02) {
+          const cx = w * 0.656;
+          const cy = h * 0.742;
+          const scale = w / 520;
+          const maxLen = w * 0.142;
+
+          eCtx.save();
+          eCtx.translate(cx, cy);
+          eCtx.globalAlpha = Math.min(1, fanOpen * 1.15);
+
+          // Back tier (9 longer feathers) + Front tier (6 shorter overlapping feathers)
+          const backCount = 9;
+          for (let i = 0; i < backCount; i++) {
+            const norm = (i / (backCount - 1)) * 2 - 1; // -1 .. +1
+            const baseAng = norm * 1.48 * fanOpen + 0.02;
+            const featherJitter = Math.sin(timeSec * 28 + i * 1.7) * jitterAmp;
+            const len = maxLen * (0.86 + 0.14 * (1 - Math.abs(norm))) * (0.45 + 0.55 * fanOpen);
+            drawPeacockFeather(eCtx, len, baseAng, featherJitter, scale);
+          }
+
+          const frontCount = 6;
+          for (let i = 0; i < frontCount; i++) {
+            const norm = (i / (frontCount - 1)) * 2 - 1;
+            const baseAng = norm * 1.15 * fanOpen + 0.02;
+            const featherJitter = Math.sin(timeSec * 31 + i * 2.3 + 0.9) * jitterAmp;
+            const len = maxLen * 0.68 * (0.45 + 0.55 * fanOpen);
+            drawPeacockFeather(eCtx, len, baseAng, featherJitter, scale * 0.88);
+          }
+
+          eCtx.restore();
+        }
+
+        // 2) Draw Jittering Folded Tail while transitioning into fan
+        if (fanOpen < 0.45) {
+          const tailJitter = Math.sin(timeSec * 44) * (jitterAmp * 0.52) - (jitterAmp > 0.012 ? 0.022 : 0);
+          const tailAlpha = 1 - fanOpen / 0.45;
+          drawEngSprite(
+            engagementParts.peacockTail,
+            w,
+            h,
+            0.652,
+            0.742,
+            tailLift + tailJitter,
+            1 + Math.abs(Math.sin(timeSec * 48)) * (jitterAmp * 2.2),
+            1,
+            tailAlpha
+          );
+        }
+
+        // 3) Draw Bride & Sofa Foreground + Complete Peacock Body/Head ON TOP of the fan!
+        drawEngSprite(engagementParts.brideAndSofaPatch, w, h, 0.52, 0.70, 0, 1, 1, 1);
+        drawEngSprite(engagementParts.peacockBody, w, h, 0.674, 0.718, 0, 1, 1, 1);
+
+        // 4) Draw Swaying Tropical Leaves (Left Palm BEHIND groom's static head + Right Banana/Palm Cluster)
+        const leftSway = Math.sin(timeSec * 1.45) * 0.052;
+        drawEngSprite(engagementParts.leftPalm, w, h, 0.056, 0.572, leftSway, 1, 1, 1);
+        drawEngSprite(engagementParts.groomHeadPatch, w, h, 0.22, 0.62, 0, 1, 1, 1);
+
+        const rightPalmSway = Math.sin(timeSec * 1.65 + 1.1) * 0.048;
+        drawEngSprite(engagementParts.rightUpperPalm, w, h, 0.99, 0.76, rightPalmSway, 1, 1, 1);
+
+        const bananaSway = Math.sin(timeSec * 1.25 + 2.2) * 0.036;
+        drawEngSprite(engagementParts.bananaPlant, w, h, 0.87, 0.985, bananaSway, 1, 1, 1);
+
+        const fernSway = Math.sin(timeSec * 1.85 + 0.5) * 0.042;
+        drawEngSprite(engagementParts.lowerFern, w, h, 0.76, 0.99, fernSway, 1, 1, 1);
+      }
 
       function measureLetterAnchors() {
         const prevTransform = namesShowcase.style.transform;
@@ -3432,6 +3939,8 @@
         scrollRope.stop();
         engagementSection.classList.remove('in-view');
         marriageSection.classList.remove('in-view');
+        engagementVisible = false;
+        engagementStartTime = null;
 
         srcD.style.opacity = '1';
         srcY.style.opacity = '1';
@@ -3498,6 +4007,7 @@
         pState = resizeCanvas(petalsCanvas, null, null, 1.5);
         buildTulipGarden();
         sizeHeritageCanvas();
+        sizeEngagementCanvas();
 
         if (curtainRope.isRunning() && !curtainRope.isTriggered()) {
           curtainRope.init();
@@ -3536,6 +4046,9 @@
         }
         if (scrollUnrolled && scrollSectionVisible) {
           renderHeritageElephants(timeSec);
+        }
+        if (engagementVisible) {
+          renderEngagementScene(timeSec);
         }
         updateTulipsAndPetals(frameCount);
         requestAnimationFrame(animate);
