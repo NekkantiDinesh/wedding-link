@@ -1122,6 +1122,8 @@
       height: 100%;
       object-fit: cover;
       pointer-events: none;
+      transform: translate3d(var(--art-x, 0px), var(--art-y, 0px), 0) scale(1.036);
+      will-change: transform;
     }
 
     #engagement-canvas {
@@ -1131,10 +1133,13 @@
       height: 100%;
       z-index: 1;
       pointer-events: none;
+      transform: translate3d(var(--art-x, 0px), var(--art-y, 0px), 0) scale(1.036);
+      will-change: transform;
     }
 
     .engagement-card {
       cursor: pointer;
+      transform-style: preserve-3d;
     }
 
     .engagement-overlay-text {
@@ -1149,6 +1154,22 @@
       gap: 1.4cqw;
       z-index: 2;
       overflow: visible;
+      transform: translate3d(var(--fg-x, 0px), var(--fg-y, 0px), 0);
+      will-change: transform;
+    }
+
+    .card-spatial-sheen {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background: radial-gradient(
+        circle at var(--sheen-x, 50%) var(--sheen-y, 45%),
+        rgba(255, 246, 214, 0.24) 0%,
+        rgba(255, 232, 168, 0.08) 34%,
+        transparent 66%
+      );
+      mix-blend-mode: soft-light;
     }
 
     .event-eyebrow {
@@ -1237,6 +1258,8 @@
       object-fit: cover;
       object-position: center 12%;
       display: block;
+      transform: translate3d(var(--art-x, 0px), var(--art-y, 0px), 0) scale(1.038);
+      will-change: transform;
       -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 99%);
       mask-image: linear-gradient(to bottom, #000 84%, transparent 99%);
     }
@@ -1252,6 +1275,8 @@
       flex-direction: column;
       align-items: center;
       gap: 1.3cqw;
+      transform: translate3d(var(--fg-x, 0px), var(--fg-y, 0px), 0);
+      will-change: transform;
     }
 
     .save-date-script {
@@ -1936,6 +1961,7 @@
             </p>
             <div class="event-pill-date">Date &amp; Venue Details Soon</div>
           </div>
+          <div class="card-spatial-sheen" aria-hidden="true"></div>
         </div>
       </div>
 
@@ -1969,6 +1995,7 @@
             </div>
             <div class="event-pill-date">Muhurtham &amp; Venue Details Soon</div>
           </div>
+          <div class="card-spatial-sheen" aria-hidden="true"></div>
         </div>
       </div>
     </section>
@@ -2928,6 +2955,7 @@
 
           playRevealChime();
           triggerCurtainGlitterBurst();
+          requestPhoneMotionPermission();
 
           setTimeout(() => {
             document.body.classList.add('revealed');
@@ -3109,6 +3137,8 @@
       let scrollSectionVisible = true;
       let engagementVisible = false;
       let engagementStartTime = null;
+      let engagementInViewAt = null;
+      let marriageInViewAt = null;
       const sectionObserver = new IntersectionObserver(
         (entries) => {
           entries.forEach((entry) => {
@@ -3118,6 +3148,7 @@
               engagementVisible = entry.isIntersecting;
               if (entry.isIntersecting) {
                 entry.target.classList.add('in-view');
+                if (engagementInViewAt === null) engagementInViewAt = performance.now();
                 sizeEngagementCanvas();
                 if (engagementStartTime === null) {
                   engagementStartTime = performance.now() * 0.001;
@@ -3125,6 +3156,9 @@
               }
             } else if (entry.isIntersecting) {
               entry.target.classList.add('in-view');
+              if (entry.target === marriageSection && marriageInViewAt === null) {
+                marriageInViewAt = performance.now();
+              }
             }
           });
         },
@@ -3138,6 +3172,11 @@
          ENGAGEMENT CANVAS: MOVING LEAVES + PEACOCK JITTER & FAN OPEN
          ========================================================= */
       const engagementCardEl = document.getElementById('engagement-card');
+      const engagementFrameEl = engagementSection.querySelector('.event-card-frame');
+      const marriageSectionEl = document.getElementById('marriage-section');
+      const marriageCardEl = marriageSectionEl.querySelector('.marriage-card');
+      const marriageFrameEl = marriageSectionEl.querySelector('.event-card-frame');
+      const mergeCardEl = document.querySelector('#wedding-section .merge-card');
       const engagementCanvas = document.getElementById('engagement-canvas');
       const eCtx = engagementCanvas.getContext('2d');
       let engagementImgLoaded = false;
@@ -3623,11 +3662,89 @@
       let pState = resizeCanvas(petalsCanvas, null, null, 1.5);
 
       let mouseNorm = { x: 0, y: 0 };
+      let gyroNorm = { x: 0, y: 0 };
       let smoothMouse = { x: 0, y: 0 };
+      let gyroBase = null;
+      let lastGyroAt = 0;
+      let lastPointerAt = 0;
+      let gyroListenerAttached = false;
+      let gyroPermissionRequested = false;
+
+      function clampTilt(val, min, max) {
+        return val < min ? min : val > max ? max : val;
+      }
+
+      function handleDeviceOrientation(e) {
+        if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+        const angle =
+          (window.screen && window.screen.orientation && typeof window.screen.orientation.angle === 'number'
+            ? window.screen.orientation.angle
+            : typeof window.orientation === 'number'
+              ? window.orientation
+              : 0) % 360;
+
+        let rawX = e.gamma;
+        let rawY = e.beta;
+        if (angle === 90 || angle === -270) {
+          rawX = e.beta;
+          rawY = -e.gamma;
+        } else if (angle === -90 || angle === 270) {
+          rawX = -e.beta;
+          rawY = e.gamma;
+        } else if (angle === 180 || angle === -180) {
+          rawX = -e.gamma;
+          rawY = -e.beta;
+        }
+
+        if (!gyroBase) {
+          gyroBase = { x: rawX, y: rawY };
+        } else {
+          // Very gently adapt resting posture so holding phone at a new angle never pegs the tilt
+          gyroBase.x += (rawX - gyroBase.x) * 0.004;
+          gyroBase.y += (rawY - gyroBase.y) * 0.004;
+        }
+
+        gyroNorm.x = clampTilt((rawX - gyroBase.x) / 20, -1, 1);
+        gyroNorm.y = clampTilt((rawY - gyroBase.y) / 18, -1, 1);
+        lastGyroAt = performance.now();
+      }
+
+      function attachPhoneGyroListener() {
+        if (gyroListenerAttached) return;
+        gyroListenerAttached = true;
+        window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
+      }
+
+      function requestPhoneMotionPermission() {
+        if (gyroListenerAttached) return;
+        if (typeof DeviceOrientationEvent === 'undefined') return;
+        if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+          if (gyroPermissionRequested) return;
+          gyroPermissionRequested = true;
+          DeviceOrientationEvent.requestPermission()
+            .then((state) => {
+              if (state === 'granted') attachPhoneGyroListener();
+            })
+            .catch(() => {
+              gyroPermissionRequested = false;
+            });
+        } else {
+          attachPhoneGyroListener();
+        }
+      }
+
+      // Auto-attach on Android / standard browsers; first touch/tap unlocks iOS Safari cleanly
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        attachPhoneGyroListener();
+      } else {
+        window.addEventListener('pointerdown', requestPhoneMotionPermission, { capture: true, passive: true });
+        window.addEventListener('touchstart', requestPhoneMotionPermission, { capture: true, passive: true });
+      }
 
       window.addEventListener('pointermove', (e) => {
         mouseNorm.x = (e.clientX / window.innerWidth - 0.5) * 2;
         mouseNorm.y = (e.clientY / window.innerHeight - 0.5) * 2;
+        lastPointerAt = performance.now();
       });
 
       const TULIP_THEMES = [
@@ -3852,17 +3969,63 @@
         ctx.restore();
       }
 
+      function applySpatialCardDepth(cardEl, frameEl, inViewAt, sx, sy, nowMs) {
+        if (!cardEl || !frameEl) return;
+        cardEl.style.setProperty('--art-x', `${(sx * 7.5).toFixed(2)}px`);
+        cardEl.style.setProperty('--art-y', `${(sy * 5.5).toFixed(2)}px`);
+        cardEl.style.setProperty('--fg-x', `${(-sx * 9.5).toFixed(2)}px`);
+        cardEl.style.setProperty('--fg-y', `${(-sy * 6.5).toFixed(2)}px`);
+        cardEl.style.setProperty('--sheen-x', `${(50 - sx * 32).toFixed(1)}%`);
+        cardEl.style.setProperty('--sheen-y', `${(45 - sy * 28).toFixed(1)}%`);
+
+        if (inViewAt !== null && nowMs - inViewAt > 920) {
+          const blend = Math.min(1, (nowMs - inViewAt - 920) / 500);
+          const rx = (-sy * 6.5 * blend).toFixed(2);
+          const ry = (sx * 8.5 * blend).toFixed(2);
+          frameEl.style.transition = 'opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1)';
+          frameEl.style.transform = `perspective(1100px) rotateY(${ry}deg) rotateX(${rx}deg)`;
+          frameEl.style.boxShadow = `${(-sx * 16 * blend).toFixed(1)}px ${(28 - sy * 12 * blend).toFixed(1)}px 75px rgba(74, 24, 34, 0.28), 0 0 0 1px rgba(196, 146, 53, 0.52)`;
+        }
+      }
+
       function updateTulipsAndPetals(frameCount) {
-        smoothMouse.x += (mouseNorm.x - smoothMouse.x) * 0.06;
-        smoothMouse.y += (mouseNorm.y - smoothMouse.y) * 0.06;
+        const nowMs = performance.now();
+        const useGyro = lastGyroAt > 0 && nowMs - lastGyroAt < 2500 && nowMs - lastPointerAt > 600;
+        const target = useGyro ? gyroNorm : mouseNorm;
+
+        smoothMouse.x += (target.x - smoothMouse.x) * 0.085;
+        smoothMouse.y += (target.y - smoothMouse.y) * 0.085;
+
+        const sx = smoothMouse.x;
+        const sy = smoothMouse.y;
+
+        if (document.body.classList.contains('scroll-unlocked') && window.scrollY < 450 && heroMandala) {
+          heroMandala.style.transition = 'opacity 1.3s ease';
+          heroMandala.style.transform = `translate3d(calc(-50% + ${(sx * 14).toFixed(2)}px), calc(-50% + ${(sy * 10).toFixed(2)}px), 0) scale(1)`;
+        }
 
         if (document.body.classList.contains('revealed') && window.scrollY < 10) {
-          namesShowcase.style.transform = `translate3d(${-smoothMouse.x * 8}px, ${-smoothMouse.y * 6}px, 0)`;
+          namesShowcase.style.transform = `translate3d(${(-sx * 11).toFixed(2)}px, ${(-sy * 8).toFixed(2)}px, 0) perspective(900px) rotateY(${(sx * 6).toFixed(2)}deg) rotateX(${(-sy * 4.5).toFixed(2)}deg)`;
         } else if (window.scrollY >= 10) {
           namesShowcase.style.transform = 'none';
         }
 
-        ganesha3DCard.style.transform = `perspective(700px) rotateY(${smoothMouse.x * 10}deg) rotateX(${-smoothMouse.y * 8}deg)`;
+        if (mergeCardEl) {
+          mergeCardEl.style.transform = `perspective(1000px) rotateY(${(sx * 7).toFixed(2)}deg) rotateX(${(-sy * 5.2).toFixed(2)}deg)`;
+        }
+
+        ganesha3DCard.style.transform = `perspective(700px) rotateY(${(sx * 14).toFixed(2)}deg) rotateX(${(-sy * 10.5).toFixed(2)}deg) translate3d(${(-sx * 4).toFixed(2)}px, ${(-sy * 3).toFixed(2)}px, 0)`;
+
+        if (scrollUnrolled && royalScrollViewport) {
+          royalScrollViewport.style.transform = `perspective(1350px) rotateY(${(sx * 4.2).toFixed(2)}deg) rotateX(${(-sy * 3.2).toFixed(2)}deg)`;
+        } else if (royalScrollViewport) {
+          royalScrollViewport.style.transform = '';
+        }
+
+        applySpatialCardDepth(engagementCardEl, engagementFrameEl, engagementInViewAt, sx, sy, nowMs);
+        applySpatialCardDepth(marriageCardEl, marriageFrameEl, marriageInViewAt, sx, sy, nowMs);
+
+        petalsCanvas.style.transform = `translate3d(${(-sx * 10).toFixed(2)}px, ${(-sy * 7).toFixed(2)}px, 0)`;
 
         if (parseFloat(tulipsCanvas.style.opacity || '1') > 0.06) {
           const { w, h, ctx } = tState;
@@ -3941,6 +4104,22 @@
         marriageSection.classList.remove('in-view');
         engagementVisible = false;
         engagementStartTime = null;
+        engagementInViewAt = null;
+        marriageInViewAt = null;
+        if (engagementFrameEl) {
+          engagementFrameEl.style.transform = '';
+          engagementFrameEl.style.transition = '';
+          engagementFrameEl.style.boxShadow = '';
+        }
+        if (marriageFrameEl) {
+          marriageFrameEl.style.transform = '';
+          marriageFrameEl.style.transition = '';
+          marriageFrameEl.style.boxShadow = '';
+        }
+        if (heroMandala) {
+          heroMandala.style.transform = '';
+          heroMandala.style.transition = '';
+        }
 
         srcD.style.opacity = '1';
         srcY.style.opacity = '1';
@@ -3994,10 +4173,12 @@
         soundIcon.innerHTML = soundEnabled ? '&#128266;' : '&#128263;';
         soundLabel.textContent = soundEnabled ? 'Sound On' : 'Muted';
         if (soundEnabled) ensureAudio();
+        requestPhoneMotionPermission();
       });
 
       replayBtn.addEventListener('click', () => {
         ensureAudio();
+        requestPhoneMotionPermission();
         startSequence();
       });
 
